@@ -318,6 +318,7 @@ class MainActivity : AppCompatActivity(), JanusSipWebSocketClient.JanusListener,
             "incomingcall" -> handleIncomingCall(event, result)
             "calling" -> handleCalling()
             "accepted" -> handleCallAccepted(event)
+            "progress" -> handleCallAccepted(event)
             "declined" -> handleCallDeclined()
             "hangup" -> handleHangup()
             else -> Log.d(TAG, "Unhandled SIP event type: $eventType")
