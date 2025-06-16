@@ -201,6 +201,7 @@ class SipPeerConnectionClient(
                 override fun onSetSuccess() {
                     if (sessionDescription.type == SessionDescription.Type.OFFER) {
                         createAnswer()
+//                        startLocalAudio()
                     }
                 }
 
