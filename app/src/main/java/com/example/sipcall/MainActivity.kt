@@ -234,7 +234,7 @@ class MainActivity : AppCompatActivity(), JanusSipWebSocketClient.JanusListener,
                 this
             )
             peerConnectionClient?.createPeerConnection()
-//            peerConnectionClient?.startLocalAudio()
+            peerConnectionClient?.startLocalAudio()
         }
 
 
@@ -364,6 +364,7 @@ class MainActivity : AppCompatActivity(), JanusSipWebSocketClient.JanusListener,
                             this@MainActivity
                         )
                         peerConnectionClient?.createPeerConnection()
+                        peerConnectionClient?.startLocalAudio()
                     }
                     peerConnectionClient?.setRemoteDescription(jsep)
                 } catch (e: JSONException) {
