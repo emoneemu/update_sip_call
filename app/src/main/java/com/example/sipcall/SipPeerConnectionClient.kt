@@ -56,6 +56,85 @@ class SipPeerConnectionClient(
             .createPeerConnectionFactory()
     }
 
+    private fun forceOpusOnlyAndLimitBitrate(originalSdp: String): String {
+        val lines = originalSdp.split("\r\n").toMutableList()
+
+        // Find Opus payload type from a=rtpmap:<pt> opus/48000
+        val opusPt = lines.firstOrNull { it.startsWith("a=rtpmap:") && it.contains(" opus/48000") }
+            ?.substringAfter("a=rtpmap:")
+            ?.substringBefore(" ")
+            ?.trim()
+
+        if (opusPt.isNullOrEmpty()) {
+            // If no Opus offered, leave SDP unchanged (or throw/reject if you require Opus-only)
+            return originalSdp
+        }
+
+        // (Optional but recommended) keep telephone-event for DTMF if present
+        val telEventPt = lines.firstOrNull { it.startsWith("a=rtpmap:") && it.contains(" telephone-event/") }
+            ?.substringAfter("a=rtpmap:")
+            ?.substringBefore(" ")
+            ?.trim()
+
+        // Rewrite m=audio line to include only Opus (+ telephone-event if you keep DTMF)
+        for (i in lines.indices) {
+            if (lines[i].startsWith("m=audio ")) {
+                val parts = lines[i].split(" ").toMutableList()
+                // m=audio <port> <proto> <pts...>
+                // keep first 3 tokens, then payload types we want
+                val header = parts.take(3)
+                val pts = mutableListOf(opusPt)
+                if (!telEventPt.isNullOrEmpty()) pts.add(telEventPt)
+                lines[i] = (header + pts).joinToString(" ")
+                break
+            }
+        }
+
+        // Remove all codec-related lines except opus (and telephone-event if kept)
+        val allowedPts = setOf(opusPt) + (telEventPt?.let { setOf(it) } ?: emptySet())
+        val filtered = lines.filter { line ->
+            when {
+                line.startsWith("a=rtpmap:") -> {
+                    val pt = line.substringAfter("a=rtpmap:").substringBefore(" ").trim()
+                    allowedPts.contains(pt)
+                }
+                line.startsWith("a=fmtp:") -> {
+                    val pt = line.substringAfter("a=fmtp:").substringBefore(" ").trim()
+                    allowedPts.contains(pt)
+                }
+                line.startsWith("a=rtcp-fb:") -> {
+                    val pt = line.substringAfter("a=rtcp-fb:").substringBefore(" ").trim()
+                    // allow opus feedback; drop others
+                    allowedPts.contains(pt) || pt == "*"
+                }
+                line.startsWith("a=ptime:") || line.startsWith("a=maxptime:") -> true
+                else -> true
+            }
+        }.toMutableList()
+
+        // Ensure Opus fmtp contains your limits (replace existing opus fmtp if present)
+        val opusFmtpPrefix = "a=fmtp:$opusPt"
+        val opusFmtpIndex = filtered.indexOfFirst { it.startsWith(opusFmtpPrefix) }
+        val opusParams = listOf(
+            "maxaveragebitrate=8000",   // 8 kbps target (bps)
+            "maxplaybackrate=8000",     // narrowband preference
+            "stereo=0",
+            "useinbandfec=1"
+        ).joinToString(";")
+
+        val newOpusFmtp = "$opusFmtpPrefix $opusParams"
+        if (opusFmtpIndex >= 0) {
+            filtered[opusFmtpIndex] = newOpusFmtp
+        } else {
+            // Insert after rtpmap for opus if possible
+            val opusRtpmapIndex = filtered.indexOfFirst { it.startsWith("a=rtpmap:$opusPt ") }
+            if (opusRtpmapIndex >= 0) filtered.add(opusRtpmapIndex + 1, newOpusFmtp)
+            else filtered.add(newOpusFmtp)
+        }
+
+        return filtered.joinToString("\r\n")
+    }
+
     fun createPeerConnection() {
         val iceServers = listOf(PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer())
 
@@ -152,14 +231,20 @@ class SipPeerConnectionClient(
 
         peerConnection?.createOffer(object : SdpObserver {
             override fun onCreateSuccess(sessionDescription: SessionDescription) {
+                val munged = forceOpusOnlyAndLimitBitrate(sessionDescription.description)
+                val sd = SessionDescription(sessionDescription.type, munged)
+
                 peerConnection?.setLocalDescription(object : SdpObserver {
                     override fun onCreateSuccess(sessionDescription: SessionDescription) {}
 
                     override fun onSetSuccess() {
                         try {
-                            val jsep = JSONObject()
-                            jsep.put("type", sessionDescription.type.canonicalForm())
-                            jsep.put("sdp", sessionDescription.description)
+                            val jsep = JSONObject().apply {
+                                put("type", sd.type.canonicalForm())
+                                put("sdp", sd.description)
+                            }
+//                            jsep.put("type", sessionDescription.type.canonicalForm())
+//                            jsep.put("sdp", sessionDescription.description)
                             webSocketClient.call(peerUsername, jsep)
                         } catch (e: JSONException) {
                             Log.e(TAG, "Error creating JSEP JSON", e)
@@ -173,7 +258,7 @@ class SipPeerConnectionClient(
                     override fun onSetFailure(s: String) {
                         Log.e(TAG, "onSetFailure: $s")
                     }
-                }, sessionDescription)
+                }, sd)
             }
 
             override fun onSetSuccess() {}

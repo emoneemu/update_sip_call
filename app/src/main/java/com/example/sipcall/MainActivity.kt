@@ -89,11 +89,11 @@ class MainActivity : AppCompatActivity(), JanusSipWebSocketClient.JanusListener,
         hangupButton.setOnClickListener { hangupCall() }
 
         // Set default values for testing
-        sipUsernameEditText.setText("1007")
-        sipPasswordEditText.setText("1234")
-        sipServerEditText.setText("103.209.42.30")
+        sipUsernameEditText.setText("09638917855")
+        sipPasswordEditText.setText("CHEss@012!_")
+        sipServerEditText.setText("103.209.42.116")
         sipDisplayNameEditText.setText("1007")
-        targetSipEditText.setText("1006")
+        targetSipEditText.setText("09638917855")
 
         // Initially disable certain buttons
         updateButtonStates(false, false)
